@@ -1,0 +1,1 @@
+"""Model-specific remote adapters."""
