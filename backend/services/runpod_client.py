@@ -1,4 +1,4 @@
-"""Small RunPod Serverless HTTP client; endpoint input schemas remain model-specific."""
+"""HTTP client for either the Stand-In Pod API or a RunPod Serverless endpoint."""
 import logging
 from typing import Any
 from urllib.parse import quote
@@ -24,6 +24,10 @@ class RunPodClient:
         self._client = client
 
     def _endpoint(self, endpoint_id: str | None) -> str:
+        if self.settings.runpod_pod_url:
+            if not self.settings.runpod_pod_api_token:
+                raise RunPodConfigurationError("Pod API token is not configured. Set RUNPOD_POD_API_TOKEN in .env.")
+            return self.settings.runpod_pod_url.rstrip("/")
         if not self.settings.runpod_api_key:
             raise RunPodConfigurationError("RunPod API key is not configured. Set RUNPOD_API_KEY in .env.")
         if not endpoint_id:
@@ -31,7 +35,8 @@ class RunPodClient:
         return f"{self.settings.runpod_api_base_url.rstrip('/')}/{quote(endpoint_id, safe='')}"
 
     def _request(self, method: str, url: str, **kwargs: Any) -> dict[str, Any]:
-        headers = {"Authorization": f"Bearer {self.settings.runpod_api_key}", "Content-Type": "application/json"}
+        credential = self.settings.runpod_pod_api_token if self.settings.runpod_pod_url else self.settings.runpod_api_key
+        headers = {"Authorization": f"Bearer {credential}", "Content-Type": "application/json"}
         try:
             if self._client:
                 response = self._client.request(method, url, headers=headers, **kwargs)

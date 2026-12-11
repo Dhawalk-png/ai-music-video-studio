@@ -31,10 +31,14 @@ JOB_STATUSES = {"IN_QUEUE": "queued", "IN_PROGRESS": "running", "COMPLETED": "co
 def _client() -> tuple[RunPodClient, str]:
     settings = get_settings()
     client = RunPodClient(settings)
+    if settings.runpod_pod_url:
+        if not settings.runpod_pod_api_token:
+            raise HTTPException(status_code=503, detail="Set RUNPOD_POD_API_TOKEN in .env to connect to the Pod API.")
+        return client, "pod"
     if not settings.runpod_wan22_endpoint_id:
         raise HTTPException(
             status_code=503,
-            detail="Stand-In generation is not connected yet. Deploy the custom RunPod worker and set RUNPOD_WAN22_ENDPOINT_ID in .env.",
+            detail="Stand-In is not connected. Set RUNPOD_POD_URL and RUNPOD_POD_API_TOKEN for a Pod, or configure the optional Serverless endpoint settings in .env.",
         )
     if not settings.runpod_api_key:
         raise HTTPException(status_code=503, detail="Set RUNPOD_API_KEY in .env to submit remote generation jobs.")

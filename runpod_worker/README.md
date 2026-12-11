@@ -1,16 +1,18 @@
-# Wan 2.2 + Stand-In RunPod worker
+# Wan 2.2 + Stand-In on RunPod
 
-This is a custom Serverless worker wrapper around the official [WeChatCV/Stand-In](https://github.com/WeChatCV/Stand-In) Wan 2.2 inference script. It is separate from the laptop application and does not install GPU models locally.
+The selected deployment is a **Pod** running the official [WeChatCV/Stand-In](https://github.com/WeChatCV/Stand-In) Wan 2.2 inference path. It uses Wan 2.2 T2V-A14B, matching high/low Stand-In checkpoints, and AntelopeV2 face preprocessing.
 
-## What it runs
+The Pod API is a small authenticated HTTP wrapper around the same shared inference function used by the optional Serverless handler. It implements RunPod-style `/run` and `/status/{job_id}` routes so the existing local app can submit, poll, and retrieve jobs using the Pod URL and a separate bearer token.
 
-- Wan 2.2 T2V-A14B as the video backbone.
-- The matching high/low Stand-In checkpoints for identity conditioning.
-- AntelopeV2 face preprocessing required by Stand-In.
+## Pod setup
 
-The worker downloads public model files on its first job into `MODEL_CACHE_DIR` (default `/runpod-volume/checkpoints`). Attach a persistent RunPod network volume at `/runpod-volume` so model files survive worker restarts. The first job has a long cold start while weights download. Configure the endpoint job timeout accordingly. Wan 2.2 A14B needs a large GPU; choose the GPU based on the current model and RunPod requirements before deploying.
+Use a Pod with an A100 PCIe with 80 GB VRAM, persistent storage mounted at `/workspace`, and HTTP port `8000` exposed. Follow the step-by-step setup in the root README. `setup_pod.sh` installs the pinned Stand-In revision and dependencies in `/workspace/standin-venv`, preserving the template's base Python environment. It also creates a random API token at `/workspace/.studio_pod_api_token` with owner-only file permissions.
 
-## Worker request
+The model files download on the first generation to `/workspace/standin-checkpoints`. Keep enough persistent storage for the Wan 2.2 models, Stand-In weights, and AntelopeV2 files. The first job can take much longer than later jobs because it downloads weights.
+
+## Pod API contract
+
+The application calls the Pod HTTP service at the configured `RUNPOD_POD_URL` and authenticates with `RUNPOD_POD_API_TOKEN`. For direct requests, the service accepts the same JSON body as the Serverless worker:
 
 ```json
 {
@@ -26,18 +28,12 @@ The worker downloads public model files on its first job into `MODEL_CACHE_DIR` 
 }
 ```
 
-For the initial smoke test, send a reference image no larger than 5 MB and the response returns an MP4 as `video_base64` up to 8 MB. RunPod limits request and response payloads, so longer or higher-quality clips need object storage instead of inline JSON. The main application can switch to object storage after the first worker test.
+The service returns a job ID from `POST /run`, reports `IN_QUEUE`, `IN_PROGRESS`, `COMPLETED`, or `FAILED` from `GET /status/{job_id}`, and returns the MP4 base64 in `GET /status/{job_id}/result`. Reference images are limited to 5 MB and inline MP4 output to 8 MB. Larger media will need object storage.
 
-## Build
+## Optional Serverless worker
 
-Build from the project root, using `runpod_worker/Dockerfile` as the Dockerfile, or from this folder with the Dockerfile path adjusted. The GitHub deployment flow needs the project pushed to a repository RunPod can access. Do not include `.env` or secrets in the image.
+`Dockerfile` and `handler.py` remain available for users who later want to build a custom RunPod Serverless endpoint. The public Wan model tiles shown in the RunPod catalog do not include Stand-In; this worker is a separate custom deployment.
 
-```powershell
-docker build -f runpod_worker/Dockerfile -t ai-music-video-standin-worker:dev .
-```
+## Current validation status
 
-The endpoint must mount its persistent volume at `/runpod-volume`. Set `MODEL_CACHE_DIR=/runpod-volume/checkpoints`. The worker loads the models for each job by calling the official Stand-In inference script; this is intentionally conservative and may have slower per-job startup than a future in-process pipeline.
-
-## Status
-
-This worker code is prepared for deployment, but it has not been built or exercised on a RunPod GPU yet. The first cloud smoke test is required to confirm GPU memory, cold-start download time, dependency compatibility, and the official Wan 2.2 inference path before connecting the Streamlit UI.
+The code and setup instructions are prepared but have not been exercised on a live RunPod GPU. The first Pod generation must validate GPU memory, dependency compatibility, model download, HTTP proxy connectivity, and result retrieval before relying on the full workflow.

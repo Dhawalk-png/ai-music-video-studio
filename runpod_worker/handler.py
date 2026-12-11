@@ -1,4 +1,4 @@
-"""RunPod Serverless entry point for the official Wan 2.2 + Stand-In pipeline."""
+"""Shared Wan 2.2 + Stand-In inference logic and Serverless entry point."""
 from __future__ import annotations
 
 import base64
@@ -11,8 +11,6 @@ import threading
 import uuid
 from pathlib import Path
 from typing import Any
-
-import runpod
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -124,9 +122,8 @@ def _number(data: dict[str, Any], name: str, default: int, minimum: int, maximum
     return value
 
 
-def handler(event: dict[str, Any]) -> dict[str, Any]:
+def generate(payload: dict[str, Any]) -> dict[str, Any]:
     """Generate an identity-conditioned Wan 2.2 clip and return it as base64 MP4."""
-    payload = event.get("input", event)
     if not isinstance(payload, dict):
         raise WorkerInputError("Request input must be a JSON object.")
 
@@ -201,5 +198,15 @@ def handler(event: dict[str, Any]) -> dict[str, Any]:
         output_path.unlink(missing_ok=True)
 
 
+def handler(event: dict[str, Any]) -> dict[str, Any]:
+    """RunPod Serverless adapter around the shared generation function."""
+    payload = event.get("input", event)
+    if not isinstance(payload, dict):
+        raise WorkerInputError("Request input must be a JSON object.")
+    return generate(payload)
+
+
 if __name__ == "__main__":
+    import runpod
+
     runpod.serverless.start({"handler": handler})
